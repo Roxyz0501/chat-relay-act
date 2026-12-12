@@ -104,15 +104,15 @@ namespace ChatRelay
                 players.Observe(args.originalLogLine ?? args.logLine);
                 if (!forwarding || sender == null) return;
                 ChatMessage message;
-                if (!ChatParser.TryParseEvent(isImport, args.originalLogLine, args.logLine, out message)) return;
-                if (!selected.Contains(message.Channel)) return;
+                if (!ChatParser.TryParseEvent(isImport, args.originalLogLine, args.logLine, out message, selected)) return;
                 var destination = Route(message.Channel);
                 if (botMode && !BotWebhooks.IsChannelId(destination)) { routeNotice = "InvalidChannel"; return; }
+                routeNotice = null;
+                if (sender.RejectIfFull()) return;
                 var actor = botMode && playerIcons && includeNames ? players.Resolve(message, homeWorld, ActGlobals.charName) : null;
                 // Outgoing tells have the recipient in the sender column. Keep it in the text.
                 sender.Enqueue(ChatParser.Format(message, relayLanguage, includeNames && (actor == null || message.Channel == 12)),
                     destination, actor);
-                routeNotice = null;
             }
         }
         private string Route(int kind) => routes.TryGetValue(kind, out string id) ? id : defaultChannel;

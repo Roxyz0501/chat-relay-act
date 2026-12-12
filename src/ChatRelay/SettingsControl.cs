@@ -23,6 +23,7 @@ namespace ChatRelay
         private readonly Button saveWebhook = new Button { AutoSize = true }, testButton = new Button { AutoSize = true };
         private readonly Label webhookLabel = L(), relayStatus = L();
         private string relayKey = "Disabled";
+        private string relayStatusLanguage;
         private int sentCount, droppedCount;
         public event EventHandler TestRequested;
         private readonly PluginLanguagePage language;
@@ -125,7 +126,17 @@ namespace ChatRelay
             if (hostedLanguage == null) value.Language = language.LanguageCode; value.Enabled = enabled.Checked; value.IncludeNames = includeNames.Checked; value.CheckUpdatesOnStartup = updateTab.CheckOnStartup;
             value.Channels = channels.SelectedChannels; value.Normalize();
         }
-        internal void SetRelayStatus(string key,int sent,int dropped) { relayKey = key; sentCount=sent; droppedCount=dropped; relayStatus.Text = T(key) + "\r\n" + T("Counts",sent,dropped); botSettings.SetStatus(relayStatus.Text); }
+        internal void SetRelayStatus(string key, int sent, int dropped)
+        {
+            var code = CurrentLanguage;
+            if (key == relayKey && sent == sentCount && dropped == droppedCount && code == relayStatusLanguage) return;
+            relayKey = key;
+            sentCount = sent;
+            droppedCount = dropped;
+            relayStatusLanguage = code;
+            relayStatus.Text = T(key) + "\r\n" + T("Counts", sent, dropped);
+            botSettings.SetStatus(relayStatus.Text);
+        }
 
         internal void SetUpdateChecking() { AvailableRelease = null; SetUpdateMessage("Checking"); }
         internal void ShowUpdateResult(UpdateCheckResult result, Version current)

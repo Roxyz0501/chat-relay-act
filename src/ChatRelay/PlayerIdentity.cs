@@ -34,6 +34,7 @@ namespace ChatRelay
                 else if (At(line, offset, "Territory 01:")) networkType = "01";
                 if (networkType == null) return;
                 var start = line.IndexOf(':',offset);
+                if (networkType == "03" && (start + 1 >= line.Length || line[start + 1] != '1')) return;
                 line = networkType + "||" + line.Substring(start+1).Replace(':','|') + "|";
             }
             if (line.StartsWith("01|", StringComparison.Ordinal)) { worlds.Clear(); return; }
@@ -45,8 +46,11 @@ namespace ChatRelay
                 playerId = f[2]; playerName = f[3]; return;
             }
             if (!line.StartsWith("03|", StringComparison.Ordinal) || line.Length < 5) return;
+            // Only player IDs can contribute a world. Skip NPCs before splitting the record.
+            int idStart = line.IndexOf('|', 3) + 1;
+            if (idStart == 0 || idStart >= line.Length || line[idStart] != '1') return;
             var fields = line.Split(new[]{'|'}, 10);
-            if (fields.Length < 10 || !fields[2].StartsWith("1", StringComparison.Ordinal) ||
+            if (fields.Length < 10 ||
                 !Regex.IsMatch(fields[8], @"^[A-Za-z]{2,24}$") || !Author.IsMatch(fields[3])) return;
             var world = fields[8]; var name = fields[3];
             if (fields[2] == playerId) playerWorld = world;

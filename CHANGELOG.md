@@ -1,5 +1,10 @@
 # Release notes
 
+## v1.4.1
+
+- Skip unrelated combat records, NPCs and unselected chat before allocating message text.
+- Reduce Discord formatting work during bursts and reuse unchanged delivery status text.
+
 ## v1.4.0
 
 - Added the shared language and update pages and portal language synchronization. Standalone language preferences are preserved.

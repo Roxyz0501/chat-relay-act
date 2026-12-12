@@ -24,6 +24,7 @@ namespace ChatRelay
         private readonly Uri endpoint;
         private readonly Task worker;
         private readonly object enqueueGate = new object();
+        private const int QueueLimit = 200;
         private int queued, disposed;
         internal string StatusKey = "Ready";
         internal int Sent, Dropped;
@@ -43,6 +44,16 @@ namespace ChatRelay
             if (!Regex.IsMatch(candidate.AbsolutePath, @"^/api(?:/v10)?/webhooks/[0-9]{15,22}/[A-Za-z0-9_-]{20,200}$")) return false;
             uri = candidate; return true;
         }
+        // Incoming ACT records have already passed channel and route checks.
+        // Avoid portrait resolution and formatting when the worker is backlogged.
+        internal bool RejectIfFull()
+        {
+            if (Volatile.Read(ref queued) < QueueLimit) return false;
+            Interlocked.Increment(ref Dropped);
+            StatusKey = "QueueFull";
+            return true;
+        }
+
         internal bool Enqueue(string text, string channel = null, PlayerIdentity player = null)
         {
             lock (enqueueGate)
@@ -50,8 +61,11 @@ namespace ChatRelay
                 if (disposed != 0) return false;
                 foreach (var part in ChatParser.Split(text))
                 {
-                    if (Interlocked.Increment(ref queued) > 200) { Interlocked.Decrement(ref queued); Interlocked.Increment(ref Dropped); StatusKey = "QueueFull"; return false; }
-                    queue.Enqueue(new Post { Text = part, Channel = channel, Player = player }); signal.Release();
+                    // Producers are serialized by enqueueGate. The worker only decrements queued.
+                    if (RejectIfFull()) return false;
+                    Interlocked.Increment(ref queued);
+                    queue.Enqueue(new Post { Text = part, Channel = channel, Player = player });
+                    signal.Release();
                 }
                 return true;
             }

@@ -51,6 +51,32 @@ internal static partial class Program
         Check(!ChatParser.TryParse("21|time|0018|Player|attack|hash",out message),"combat excluded");
         Check(!ChatParser.TryParse("00|time|ZZZZ|Player|hello|hash",out message),"invalid code");
         Check(!ChatParser.TryParse("00|time|0018",out message),"truncated log");
+        var partyOnly = new HashSet<int> { 14 };
+        const string fallback = "00:000E:Other:formatted";
+        foreach (var prefix in new[] { "", "ChatLog ", "[12:34:56.789] ", "[12:34:56.789] ChatLog " })
+        {
+            Check(ChatParser.TryParseEvent(false, prefix + "00:080e:Player:a:b", fallback, out message, partyOnly)
+                && message.Text == "a:b" && message.Channel == 14, "selected colon record " + prefix);
+            Check(!ChatParser.TryParseEvent(false, prefix + "00:000a:Player:ignored", fallback, out message, partyOnly)
+                && message == null, "unselected original blocks fallback " + prefix);
+            Check(!ChatParser.TryParseEvent(false, prefix + "00:xxxx:Player:invalid", fallback, out message, partyOnly),
+                "invalid original blocks fallback " + prefix);
+        }
+        Check(ChatParser.TryParseEvent(false, "21|time|combat", fallback, out message, partyOnly)
+            && message.Text == "formatted", "non-chat original permits formatted chat");
+        Check(!ChatParser.TryParseEvent(false, "00|time|000A|Other|hidden|hash", fallback, out message, partyOnly),
+            "network channel selection precedes fallback");
+        Check(!ChatParser.TryParseEvent(false, "00|time|000E|Player|text", fallback, out message, partyOnly),
+            "missing checksum delimiter rejected");
+        Check(ChatParser.TryParse("00||080e||a||b||hash", out message)
+            && message.Sender == "" && message.Text == "a||b|", "network empty fields and final embedded pipe");
+        Check(!ChatParser.TryParse("00:000E::body\nnext", out message), "embedded line break rejected in colon body");
+        Check(ChatParser.TryParse("00:000E::body\n", out message) && message.Text == "body", "terminal LF excluded");
+        Check(!ChatParser.TryParseEvent(false, "00|" + new string('x', 32768), fallback, out message, partyOnly),
+            "oversized original blocks fallback");
+        var escaped = new ChatMessage { Channel = 14, Sender = "A[B]", Text = @"\`*_{}[]()<>~|😀" };
+        Check(ChatParser.Format(escaped, "en", true) == @"\[Party\] A\[B\]: \\\`\*\_\{\}\[\]\(\)\<\>\~\|😀",
+            "all markdown characters escaped in sender and body");
         var original = new string('a',1899)+"😀"+new string('b',2300);
         var parts = ChatParser.Split(original).ToArray(); Check(string.Concat(parts)==original && parts.All(x=>x.Length<=1900 && !char.IsHighSurrogate(x[x.Length-1])),"Unicode splitting");
         message = new ChatMessage { Channel=24, Sender="Private Name",Text="**bold** @everyone" };
@@ -117,7 +143,15 @@ internal static partial class Program
         }
         var blocked=new FakeHandler { Block=true };
         var canceled=new RelaySender(endpoint,blocked); canceled.Enqueue("first"); await Until(()=>blocked.Calls>0);
-        for(int i=0;i<250;i++) canceled.Enqueue("queued"); Check(canceled.Dropped>=50,"bounded queue");
+        int accepted = 0;
+        Parallel.For(0, 250, i =>
+        {
+            if (canceled.Enqueue("queued")) Interlocked.Increment(ref accepted);
+        });
+        Check(accepted == 200 && canceled.Dropped == 50 && blocked.Calls == 1, "concurrent producers respect queue bound");
+        Check(canceled.RejectIfFull() && canceled.Dropped == 51 && canceled.StatusKey == "QueueFull",
+            "full queue rejects one pending chat before formatting");
+        Check(!canceled.Enqueue(new string('x', 4000)) && canceled.Dropped == 52, "full queue counts a split message once");
         var stop=Task.Run(()=>canceled.Stop()); await Until(()=>blocked.Canceled); await stop;
         Check(!canceled.Enqueue("late"),"disabled sender rejects"); Check(stop.IsCompleted,"sender worker fully stopped before return");
         var failed=new FakeHandler { Fail=true };
@@ -151,6 +185,10 @@ internal static partial class Program
             tabs.SelectedIndex=1; Application.DoEvents();
             using(var bitmap=new Bitmap(420,560)){control.DrawToBitmap(bitmap,new Rectangle(0,0,420,560));bitmap.Save(Path.Combine(artifacts,"channels-narrow-"+lang+".png"));}
             var savedCode = control.CurrentLanguage;
+            control.SetRelayStatus("Sent", 12, 3);
+            control.SetRelayStatus("Sent", 12, 3);
+            Check(Descendants(control).OfType<Label>().Count(label => label.Text.Contains(Localization.Get(savedCode, "Counts", 12, 3))) == 2,
+                "relay and bot tabs show the same counts");
             var extra = new TabPage("Extra");
             ((Roxyz.Act.UI.PluginTabs)tabs).AddContentPage(extra);
             Check(tabs.TabPages[tabs.TabCount-1].Text==Localization.Get(savedCode,"Support"),"support stays last");
@@ -158,6 +196,8 @@ internal static partial class Program
             foreach(var code in new[]{"ja","ja","en","zh-CN","ko","ja"}) {
                 control.SetHostedLanguage(code);
                 Check(control.CurrentLanguage==code && tabs.TabCount==3,"hosted language and hidden tabs");
+                Check(Descendants(control).OfType<Label>().Any(label => label.Text.Contains(Localization.Get(code, "Counts", 12, 3))),
+                    "unchanged counters follow language changes");
                 using(var bmp=new Bitmap(420,560)) control.DrawToBitmap(bmp,new Rectangle(0,0,420,560));
             }
             var persisted=new PluginSettings{Language=savedCode};
